@@ -1,0 +1,132 @@
+-- 1. Создание базы данных
+CREATE DATABASE TravelMarketplace;
+GO
+
+USE TravelMarketplace;
+GO
+
+-- ===================================================================
+-- 2. ТАБЛИЦЫ ПОЛЬЗОВАТЕЛЕЙ И РОЛЕЙ
+-- ===================================================================
+
+-- Роли пользователей (Администратор, Организатор, Турист)
+CREATE TABLE Roles (
+    RoleID INT IDENTITY(1,1) PRIMARY KEY,
+    RoleName NVARCHAR(50) NOT NULL UNIQUE
+);
+
+-- Пользователи системы
+CREATE TABLE Users (
+    UserID INT IDENTITY(1,1) PRIMARY KEY,
+    RoleID INT NOT NULL,
+    FirstName NVARCHAR(50) NOT NULL,
+    LastName NVARCHAR(50) NOT NULL,
+    Email NVARCHAR(100) NOT NULL UNIQUE,
+    PasswordHash NVARCHAR(255) NOT NULL,
+    Phone NVARCHAR(20) NULL,
+    RegistrationDate DATETIME DEFAULT GETDATE(),
+    IsActive BIT DEFAULT 1,
+    CONSTRAINT FK_Users_Roles FOREIGN KEY (RoleID) REFERENCES Roles(RoleID)
+);
+
+-- Дополнительная информация об организаторах (компаниях/гидах)
+CREATE TABLE ProviderDetails (
+    ProviderID INT PRIMARY KEY,
+    CompanyName NVARCHAR(150) NOT NULL,
+    Description NVARCHAR(MAX) NULL,
+    Website NVARCHAR(255) NULL,
+    IsVerified BIT DEFAULT 0,
+    CONSTRAINT FK_ProviderDetails_Users FOREIGN KEY (ProviderID) REFERENCES Users(UserID)
+);
+
+-- ===================================================================
+-- 3. ТАБЛИЦЫ КАТЕГОРИЙ И УСЛУГ
+-- ===================================================================
+
+-- Категории услуг (например: Экскурсии, Многодневные туры, Аренда жилья)
+CREATE TABLE Categories (
+    CategoryID INT IDENTITY(1,1) PRIMARY KEY,
+    CategoryName NVARCHAR(100) NOT NULL UNIQUE,
+    Description NVARCHAR(MAX) NULL
+);
+
+-- Сами туристические услуги
+CREATE TABLE Services (
+    ServiceID INT IDENTITY(1,1) PRIMARY KEY,
+    ProviderID INT NOT NULL,
+    CategoryID INT NOT NULL,
+    Title NVARCHAR(150) NOT NULL,
+    Description NVARCHAR(MAX) NOT NULL,
+    Location NVARCHAR(255) NOT NULL, -- Город, регион или страна
+    Price DECIMAL(10, 2) NOT NULL,
+    DurationInHours INT NULL,       -- Длительность (если применимо)
+    MaxPeople INT NULL,             -- Макс. количество человек в группе
+    CreatedAt DATETIME DEFAULT GETDATE(),
+    UpdatedAt DATETIME DEFAULT GETDATE(),
+    CONSTRAINT FK_Services_Providers FOREIGN KEY (ProviderID) REFERENCES ProviderDetails(ProviderID),
+    CONSTRAINT FK_Services_Categories FOREIGN KEY (CategoryID) REFERENCES Categories(CategoryID)
+);
+
+-- Доступные даты для бронирования конкретной услуги
+CREATE TABLE ServiceSchedules (
+    ScheduleID INT IDENTITY(1,1) PRIMARY KEY,
+    ServiceID INT NOT NULL,
+    StartDate DATETIME NOT NULL,
+    EndDate DATETIME NOT NULL,
+    AvailableSlots INT NOT NULL, -- Сколько мест осталось на эту дату
+    CONSTRAINT FK_Schedules_Services FOREIGN KEY (ServiceID) REFERENCES Services(ServiceID) ON DELETE CASCADE
+);
+
+-- ===================================================================
+-- 4. ТАБЛИЦЫ ЗАКАЗОВ И ОПЛАТЫ
+-- ===================================================================
+
+-- Статусы заказов (Новый, Подтвержден, Отменен, Завершен)
+CREATE TABLE BookingStatuses (
+    StatusID INT IDENTITY(1,1) PRIMARY KEY,
+    StatusName NVARCHAR(50) NOT NULL UNIQUE
+);
+
+-- Бронирования (Заказы)
+CREATE TABLE Bookings (
+    BookingID INT IDENTITY(1,1) PRIMARY KEY,
+    CustomerID INT NOT NULL,
+    ScheduleID INT NOT NULL,
+    StatusID INT NOT NULL,
+    Quantity INT NOT NULL DEFAULT 1,      -- Количество человек/билетов
+    TotalPrice DECIMAL(10, 2) NOT NULL,   -- Итоговая сумма
+    BookingDate DATETIME DEFAULT GETDATE(),
+    CONSTRAINT FK_Bookings_Customers FOREIGN KEY (CustomerID) REFERENCES Users(UserID),
+    CONSTRAINT FK_Bookings_Schedules FOREIGN KEY (ScheduleID) REFERENCES ServiceSchedules(ScheduleID),
+    CONSTRAINT FK_Bookings_Statuses FOREIGN KEY (StatusID) REFERENCES BookingStatuses(StatusID)
+);
+
+-- Платежи
+CREATE TABLE Payments (
+    PaymentID INT IDENTITY(1,1) PRIMARY KEY,
+    BookingID INT NOT NULL,
+    PaymentDate DATETIME DEFAULT GETDATE(),
+    Amount DECIMAL(10, 2) NOT NULL,
+    PaymentMethod NVARCHAR(50) NOT NULL, -- Карта, СБП, PayPal
+    IsSuccess BIT DEFAULT 0,
+    CONSTRAINT FK_Payments_Bookings FOREIGN KEY (BookingID) REFERENCES Bookings(BookingID)
+);
+
+-- ===================================================================
+-- 5. ОТЗЫВЫ
+-- ===================================================================
+
+-- Отзывы туристов об услугах
+CREATE TABLE Reviews (
+    ReviewID INT IDENTITY(1,1) PRIMARY KEY,
+    BookingID INT NOT NULL UNIQUE, -- Отзыв можно оставить только по факту бронирования
+    CustomerID INT NOT NULL,
+    ServiceID INT NOT NULL,
+    Rating INT NOT NULL CHECK (Rating >= 1 AND Rating <= 5),
+    Comment NVARCHAR(MAX) NULL,
+    CreatedAt DATETIME DEFAULT GETDATE(),
+    CONSTRAINT FK_Reviews_Bookings FOREIGN KEY (BookingID) REFERENCES Bookings(BookingID),
+    CONSTRAINT FK_Reviews_Customers FOREIGN KEY (CustomerID) REFERENCES Users(UserID),
+    CONSTRAINT FK_Reviews_Services FOREIGN KEY (ServiceID) REFERENCES Services(ServiceID)
+);
+GO
